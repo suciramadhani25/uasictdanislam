@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 340" fill="none">
+  <rect width="600" height="340" fill="#E6F3EC" />
+
+  <!-- Latar bukit / lengkung lembut -->
+  <path
+    d="M0 282C110 250 210 258 310 274C415 290 510 256 600 268V340H0V282Z"
+    fill="#D7EBDF"
+  />
+  <path
+    d="M0 298C145 282 260 296 390 284C480 276 545 284 600 292V340H0V298Z"
+    fill="#C7E2D2"
+  />
+
+  <!-- Menara Kiri -->
+  <g>
+    <rect x="148" y="132" width="26" height="150" rx="2" fill="#123F38" />
+    <rect x="143" y="126" width="36" height="7" rx="3" fill="#126B52" />
+    <rect x="143" y="176" width="36" height="6" rx="3" fill="#126B52" />
+    <path d="M150 126C150 108 161 95 161 95C161 95 172 108 172 126H150Z" fill="#126B52" />
+    <rect x="160" y="82" width="2" height="14" fill="#123F38" />
+    <path
+      d="M161 73C158.2 73 156 75.2 156 78C156 80.8 158.2 83 161 83C159.3 82 158.4 80.1 158.4 78C158.4 75.9 159.3 74 161 73Z"
+      fill="#123F38"
+    />
+    <rect x="157" y="148" width="8" height="16" rx="4" fill="#E6F3EC" />
+    <rect x="157" y="196" width="8" height="22" rx="4" fill="#E6F3EC" />
+  </g>
+
+  <!-- Menara Kanan -->
+  <g>
+    <rect x="426" y="132" width="26" height="150" rx="2" fill="#123F38" />
+    <rect x="421" y="126" width="36" height="7" rx="3" fill="#126B52" />
+    <rect x="421" y="176" width="36" height="6" rx="3" fill="#126B52" />
+    <path d="M428 126C428 108 439 95 439 95C439 95 450 108 450 126H428Z" fill="#126B52" />
+    <rect x="438" y="82" width="2" height="14" fill="#123F38" />
+    <path
+      d="M439 73C436.2 73 434 75.2 434 78C434 80.8 436.2 83 439 83C437.3 82 436.4 80.1 436.4 78C436.4 75.9 437.3 74 439 73Z"
+      fill="#123F38"
+    />
+    <rect x="435" y="148" width="8" height="16" rx="4" fill="#E6F3EC" />
+    <rect x="435" y="196" width="8" height="22" rx="4" fill="#E6F3EC" />
+  </g>
+
+  <!-- Kubah Samping Kiri & Kanan -->
+  <path
+    d="M196 174C196 150 212 135 227 128C242 135 258 150 258 174H196Z"
+    fill="#126B52"
+  />
+  <path
+    d="M342 174C342 150 358 135 373 128C388 135 404 150 404 174H342Z"
+    fill="#126B52"
+  />
+
+  <!-- Kubah Utama Tengah -->
+  <rect x="298.5" y="54" width="3" height="22" fill="#123F38" />
+  <path
+    d="M300 41C295.6 41 292 44.6 292 49C292 53.4 295.6 57 300 57C297.2 55.4 295.8 52.4 295.8 49C295.8 45.6 297.2 42.6 300 41Z"
+    fill="#123F38"
+  />
+  <path
+    d="M234 170C234 124 266 90 300 72C334 90 366 124 366 170H234Z"
+    fill="#126B52"
+  />
+  <path
+    d="M258 170C258 130 279 98 300 76C287 98 280 130 280 170H258Z"
+    fill="#123F38"
+    opacity="0.22"
+  />
+  <rect x="230" y="166" width="140" height="10" rx="3" fill="#123F38" />
+
+  <!-- Bangunan Utama Masjid -->
+  <rect x="190" y="176" width="220" height="106" rx="4" fill="#123F38" />
+  <rect x="184" y="174" width="232" height="8" rx="3" fill="#126B52" />
+
+  <!-- Gerbang Lengkung Utama -->
+  <path
+    d="M276 282V226C276 210 288 198 300 194C312 198 324 210 324 226V282H276Z"
+    fill="#E6F3EC"
+  />
+  <path
+    d="M284 282V232C284 220 292 211 300 208C308 211 316 220 316 232V282H284Z"
+    fill="#126B52"
+  />
+  <path
+    d="M292 282V242C292 234 296 228 300 226C304 228 308 234 308 242V282H292Z"
+    fill="#E6F3EC"
+  />
+
+  <!-- Jendela Lengkung Samping -->
+  <path
+    d="M210 250V220C210 212 216 206 222 204C228 206 234 212 234 220V250H210Z"
+    fill="#E6F3EC"
+  />
+  <path
+    d="M244 250V220C244 212 250 206 256 204C262 206 268 212 268 220V250H244Z"
+    fill="#E6F3EC"
+  />
+  <path
+    d="M332 250V220C332 212 338 206 344 204C350 206 356 212 356 220V250H332Z"
+    fill="#E6F3EC"
+  />
+  <path
+    d="M366 250V220C366 212 372 206 378 204C384 206 390 212 390 220V250H366Z"
+    fill="#E6F3EC"
+  />
+
+  <!-- Pelataran / Alas Bangunan -->
+  <rect x="132" y="280" width="336" height="8" rx="4" fill="#126B52" />
+  <rect x="116" y="288" width="368" height="6" rx="3" fill="#123F38" />
+</svg>
