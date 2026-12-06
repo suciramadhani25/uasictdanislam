@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\AnnouncementController;
+use App\Http\Controllers\Api\MosqueProfileController;
 
 // Autentikasi tanpa login
 Route::post('/register', [AuthController::class, 'register']);
@@ -16,7 +17,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Logout
     Route::post('/logout', [AuthController::class, 'logout']);
 
-    // Khusus Admin dan Ketua DKM
+    // Khusus Admin
     Route::middleware('role:admin')->get('/admin/dashboard', function () {
         return response()->json([
             'message' => 'Selamat datang di dashboard admin.',
@@ -38,15 +39,21 @@ Route::middleware('auth:sanctum')->group(function () {
     });
 
     // CRUD Kegiatan Masjid
-    // Hanya Admin dan Pengurus yang boleh mengelola kegiatan
+    // Admin dan Pengurus
     Route::middleware('role:admin,pengurus')->group(function () {
         Route::apiResource('/activities', ActivityController::class);
     });
 
     // CRUD Pengumuman Masjid
-    // Hanya Admin dan Pengurus yang boleh mengelola pengumuman
+    // Admin dan Pengurus
     Route::middleware('role:admin,pengurus')->group(function () {
         Route::apiResource('/announcements', AnnouncementController::class);
+    });
+
+    // CRUD Profil Masjid
+    // Khusus Admin
+    Route::middleware('role:admin')->group(function () {
+        Route::apiResource('/mosque-profiles', MosqueProfileController::class);
     });
 
 });

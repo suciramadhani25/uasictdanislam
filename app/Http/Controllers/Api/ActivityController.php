@@ -9,11 +9,23 @@ use Illuminate\Http\Request;
 class ActivityController extends Controller
 {
     // Menampilkan semua kegiatan
-    public function index()
+    public function index(Request $request)
     {
+        $query = Activity::query();
+
+        // Filter jadwal berdasarkan status
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
+
+        // Filter kegiatan berdasarkan tanggal
+        if ($request->filled('date')) {
+            $query->whereDate('activity_date', $request->date);
+        }
+
         return response()->json([
             'message' => 'Daftar kegiatan berhasil diambil.',
-            'data' => Activity::latest()->get(),
+            'data' => $query->orderBy('activity_date', 'asc')->get(),
         ]);
     }
 
