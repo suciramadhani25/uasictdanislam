@@ -8,12 +8,24 @@ use Illuminate\Http\Request;
 
 class AnnouncementController extends Controller
 {
-    // Menampilkan semua pengumuman
-    public function index()
+    // Menampilkan pengumuman sesuai siapa yang meminta:
+    // - pengunjung (tanpa login): hanya yang terbit dan untuk publik
+    // - jamaah: semua yang terbit
+    // - admin dan pengurus: semuanya, termasuk draf
+    public function index(Request $request)
     {
+        $user = $request->user('sanctum');
+        $query = Announcement::latest();
+
+        if (! $user) {
+            $query->where('is_published', true)->where('audience', 'publik');
+        } elseif (! in_array($user->role, ['admin', 'pengurus'])) {
+            $query->where('is_published', true);
+        }
+
         return response()->json([
             'message' => 'Daftar pengumuman berhasil diambil.',
-            'data' => Announcement::latest()->get(),
+            'data' => $query->get(),
         ]);
     }
 
@@ -25,6 +37,7 @@ class AnnouncementController extends Controller
             'content' => 'required|string',
             'published_at' => 'nullable|date',
             'is_published' => 'sometimes|boolean',
+            'audience' => 'sometimes|in:publik,jamaah',
         ]);
 
         $announcement = Announcement::create([
@@ -39,8 +52,21 @@ class AnnouncementController extends Controller
     }
 
     // Menampilkan detail pengumuman
-    public function show(Announcement $announcement)
+    // Pengumuman draf atau khusus jamaah dianggap tidak ada bagi yang tidak berhak
+    public function show(Request $request, Announcement $announcement)
     {
+        $user = $request->user('sanctum');
+        $isStaff = $user && in_array($user->role, ['admin', 'pengurus']);
+
+        if (! $isStaff) {
+            $terlihat = $announcement->is_published
+                && ($user !== null || $announcement->audience === 'publik');
+
+            if (! $terlihat) {
+                abort(404);
+            }
+        }
+
         return response()->json([
             'data' => $announcement,
         ]);
@@ -54,6 +80,7 @@ class AnnouncementController extends Controller
             'content' => 'sometimes|required|string',
             'published_at' => 'nullable|date',
             'is_published' => 'sometimes|boolean',
+            'audience' => 'sometimes|in:publik,jamaah',
         ]);
 
         $announcement->update($validated);
