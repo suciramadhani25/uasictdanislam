@@ -12,15 +12,20 @@ import {
   PENGUMUMAN_MOCK,
   fotoDefault,
   type KegiatanItem,
-  type PengumumanAudience,
   type PengumumanItem,
-  type PengumumanStatus,
 } from '../data/mockData';
+import { apiFetch, getErrorMessage } from '../lib/api';
 import { useAccessLog } from './AccessLogContext';
 import { useAuth } from './AuthContext';
 
-const STORAGE_KEGIATAN_KEY = 'amanahmasjid_kegiatan';
-const STORAGE_PENGUMUMAN_KEY = 'amanahmasjid_pengumuman';
+// Data kegiatan dan pengumuman diambil dari backend Laravel.
+// Kalau backend menolak (misalnya jamaah atau pengunjung belum punya izin baca)
+// atau tidak bisa dihubungi, tampilan memakai data contoh dan usingMockData bernilai true.
+//
+// Catatan: field berikut belum ada di backend, jadi hanya tersimpan di tampilan
+// dan hilang saat halaman dimuat ulang:
+//   Kegiatan   : jamSelesai, foto
+//   Pengumuman : tampilkanUntuk (selalu dianggap "Publik dan Jamaah")
 
 export type KegiatanInput = Omit<KegiatanItem, 'id'>;
 export type PengumumanInput = Omit<PengumumanItem, 'id'>;
@@ -30,6 +35,10 @@ export interface DataContextValue {
   pengumuman: PengumumanItem[];
   publikPengumuman: PengumumanItem[];
   jamaahPengumuman: PengumumanItem[];
+  isLoading: boolean;
+  usingMockData: boolean;
+  syncError: string | null;
+  reload: () => Promise<void>;
   addKegiatan: (input: KegiatanInput) => KegiatanItem;
   updateKegiatan: (id: string, input: Partial<KegiatanInput>) => KegiatanItem | null;
   deleteKegiatan: (id: string) => void;
@@ -39,6 +48,27 @@ export interface DataContextValue {
 }
 
 const DataContext = createContext<DataContextValue | undefined>(undefined);
+
+// Bentuk data dari backend
+interface ApiActivity {
+  id: number | string;
+  title: string;
+  description?: string | null;
+  activity_date?: string | null;
+  location?: string | null;
+}
+
+interface ApiAnnouncement {
+  id: number | string;
+  title: string;
+  content?: string | null;
+  is_published?: boolean | number | string | null;
+  audience?: string | null;
+}
+
+interface ApiList<T> {
+  data: T[];
+}
 
 function sanitizeFotoUrl(url?: string): string {
   const trimmed = url?.trim();
@@ -54,107 +84,119 @@ function sanitizeFotoUrl(url?: string): string {
       return parsed.toString();
     }
   } catch {
-    // Fallback to default photo if URL is invalid
+    // Pakai foto bawaan jika URL tidak valid
   }
   return fotoDefault;
 }
 
-function isValidKegiatanItem(item: unknown): item is KegiatanItem {
-  if (!item || typeof item !== 'object') {
-    return false;
+// Backend -> tampilan: "2026-11-27T09:00:00.000000Z" atau "2026-11-27 09:00:00" -> "2026-11-27T09:00"
+function toJadwal(value?: string | null): string {
+  if (!value) {
+    return '';
   }
-  const candidate = item as Record<string, unknown>;
-  return (
-    typeof candidate.id === 'string' &&
-    typeof candidate.judul === 'string' &&
-    typeof candidate.deskripsi === 'string' &&
-    typeof candidate.jadwal === 'string' &&
-    typeof candidate.lokasi === 'string' &&
-    typeof candidate.foto === 'string'
-  );
-}
-
-function isValidStatus(status: unknown): status is PengumumanStatus {
-  return status === 'Draft' || status === 'Tayang';
-}
-
-function isValidAudience(audience: unknown): audience is PengumumanAudience {
-  return audience === 'Publik dan Jamaah' || audience === 'Jamaah saja';
-}
-
-function isValidPengumumanItem(item: unknown): item is PengumumanItem {
-  if (!item || typeof item !== 'object') {
-    return false;
+  const trimmed = value.trim().replace(' ', 'T');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return `${trimmed}T00:00`;
   }
-  const candidate = item as Record<string, unknown>;
-  return (
-    typeof candidate.id === 'string' &&
-    typeof candidate.judul === 'string' &&
-    typeof candidate.isi === 'string' &&
-    isValidStatus(candidate.status) &&
-    isValidAudience(candidate.tampilkanUntuk)
-  );
+  return trimmed.slice(0, 16);
 }
 
-function readStoredKegiatan(): KegiatanItem[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEGIATAN_KEY);
-    if (!raw) {
-      localStorage.setItem(STORAGE_KEGIATAN_KEY, JSON.stringify(KEGIATAN_MOCK));
-      return KEGIATAN_MOCK;
-    }
-    const parsed = JSON.parse(raw) as unknown;
-    if (Array.isArray(parsed) && parsed.every(isValidKegiatanItem)) {
-      return parsed.map((item) => ({
-        ...item,
-        foto: sanitizeFotoUrl(item.foto),
-      }));
-    }
-  } catch {
-    // Fallback to initial mock data if localStorage is corrupted
-  }
-  localStorage.setItem(STORAGE_KEGIATAN_KEY, JSON.stringify(KEGIATAN_MOCK));
-  return KEGIATAN_MOCK;
+// Tampilan -> backend: "2026-11-27T09:00" -> "2026-11-27 09:00:00"
+function toApiDateTime(jadwal: string): string {
+  const value = jadwal.trim().replace('T', ' ');
+  return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(value) ? `${value}:00` : value;
 }
 
-function readStoredPengumuman(): PengumumanItem[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_PENGUMUMAN_KEY);
-    if (!raw) {
-      localStorage.setItem(STORAGE_PENGUMUMAN_KEY, JSON.stringify(PENGUMUMAN_MOCK));
-      return PENGUMUMAN_MOCK;
-    }
-    const parsed = JSON.parse(raw) as unknown;
-    if (Array.isArray(parsed) && parsed.every(isValidPengumumanItem)) {
-      return parsed;
-    }
-  } catch {
-    // Fallback to initial mock data if localStorage is corrupted
-  }
-  localStorage.setItem(STORAGE_PENGUMUMAN_KEY, JSON.stringify(PENGUMUMAN_MOCK));
-  return PENGUMUMAN_MOCK;
+function nowForApi(): string {
+  return new Date().toISOString().slice(0, 19).replace('T', ' ');
+}
+
+function toKegiatan(item: ApiActivity): KegiatanItem {
+  return {
+    id: String(item.id),
+    judul: item.title,
+    deskripsi: item.description ?? '',
+    jadwal: toJadwal(item.activity_date),
+    lokasi: item.location ?? '',
+    foto: fotoDefault,
+  };
+}
+
+function toPengumuman(item: ApiAnnouncement): PengumumanItem {
+  return {
+    id: String(item.id),
+    judul: item.title,
+    isi: item.content ?? '',
+    status: Boolean(Number(item.is_published)) ? 'Tayang' : 'Draft',
+    tampilkanUntuk: item.audience === 'jamaah' ? 'Jamaah saja' : 'Publik dan Jamaah',
+  };
+}
+
+function createTempId(): string {
+  return `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function isTempId(id: string): boolean {
+  return id.startsWith('tmp-');
 }
 
 export function DataProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const { addLog } = useAccessLog();
-  const [kegiatan, setKegiatan] = useState<KegiatanItem[]>(() => readStoredKegiatan());
-  const [pengumuman, setPengumuman] = useState<PengumumanItem[]>(() =>
-    readStoredPengumuman()
+  const [kegiatan, setKegiatan] = useState<KegiatanItem[]>(KEGIATAN_MOCK);
+  const [pengumuman, setPengumuman] = useState<PengumumanItem[]>(PENGUMUMAN_MOCK);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [usingMockData, setUsingMockData] = useState<boolean>(true);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  const load = useCallback(async (): Promise<void> => {
+    setIsLoading(true);
+    try {
+      const [activities, announcements] = await Promise.all([
+        apiFetch<ApiList<ApiActivity>>('/activities'),
+        apiFetch<ApiList<ApiAnnouncement>>('/announcements'),
+      ]);
+      setKegiatan(
+        (Array.isArray(activities.data) ? activities.data : []).map(toKegiatan)
+      );
+      setPengumuman(
+        (Array.isArray(announcements.data) ? announcements.data : []).map(toPengumuman)
+      );
+      setUsingMockData(false);
+      setSyncError(null);
+    } catch (error) {
+      setKegiatan(KEGIATAN_MOCK);
+      setPengumuman(PENGUMUMAN_MOCK);
+      setUsingMockData(true);
+      setSyncError(getErrorMessage(error));
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  // Muat ulang setiap kali pengguna berganti (login atau logout).
+  useEffect(() => {
+    void load();
+  }, [load, user?.id]);
+
+  // Jalankan permintaan ke backend, lalu samakan tampilan dengan isi database.
+  // Kalau gagal, tampilan dikembalikan ke isi database dan pesan error disimpan di syncError.
+  const runApi = useCallback(
+    (request: Promise<unknown>) => {
+      request
+        .then(() => load())
+        .catch((error: unknown) => {
+          const message = getErrorMessage(error);
+          void load().then(() => setSyncError(message));
+        });
+    },
+    [load]
   );
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEGIATAN_KEY, JSON.stringify(kegiatan));
-  }, [kegiatan]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_PENGUMUMAN_KEY, JSON.stringify(pengumuman));
-  }, [pengumuman]);
 
   const addKegiatan = useCallback(
     (input: KegiatanInput): KegiatanItem => {
       const created: KegiatanItem = {
-        id: `keg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: createTempId(),
         judul: input.judul.trim(),
         deskripsi: input.deskripsi.trim(),
         jadwal: input.jadwal.trim(),
@@ -162,13 +204,24 @@ export function DataProvider({ children }: { children: ReactNode }) {
         lokasi: input.lokasi.trim(),
         foto: sanitizeFotoUrl(input.foto),
       };
-      const next = [...kegiatan, created];
-      localStorage.setItem(STORAGE_KEGIATAN_KEY, JSON.stringify(next));
-      setKegiatan(next);
+      setKegiatan((prev) => [...prev, created]);
+      if (!usingMockData) {
+        runApi(
+          apiFetch('/activities', {
+            method: 'POST',
+            body: {
+              title: created.judul,
+              description: created.deskripsi,
+              activity_date: toApiDateTime(created.jadwal),
+              location: created.lokasi,
+            },
+          })
+        );
+      }
       addLog(user?.role ?? 'Pengurus', 'Tambah kegiatan');
       return created;
     },
-    [kegiatan, user?.role, addLog]
+    [usingMockData, runApi, user?.role, addLog]
   );
 
   const updateKegiatan = useCallback(
@@ -200,13 +253,21 @@ export function DataProvider({ children }: { children: ReactNode }) {
         foto: input.foto !== undefined ? sanitizeFotoUrl(input.foto) : existing.foto,
       };
 
-      const next = kegiatan.map((item) => (item.id === id ? updated : item));
-      localStorage.setItem(STORAGE_KEGIATAN_KEY, JSON.stringify(next));
-      setKegiatan(next);
+      setKegiatan((prev) => prev.map((item) => (item.id === id ? updated : item)));
+
+      const payload: Record<string, unknown> = {};
+      if (input.judul !== undefined) payload.title = updated.judul;
+      if (input.deskripsi !== undefined) payload.description = updated.deskripsi;
+      if (input.jadwal !== undefined) payload.activity_date = toApiDateTime(updated.jadwal);
+      if (input.lokasi !== undefined) payload.location = updated.lokasi;
+
+      if (!usingMockData && !isTempId(id) && Object.keys(payload).length > 0) {
+        runApi(apiFetch(`/activities/${id}`, { method: 'PUT', body: payload }));
+      }
       addLog(user?.role ?? 'Pengurus', 'Ubah kegiatan');
       return updated;
     },
-    [kegiatan, user?.role, addLog]
+    [kegiatan, usingMockData, runApi, user?.role, addLog]
   );
 
   const deleteKegiatan = useCallback(
@@ -214,30 +275,44 @@ export function DataProvider({ children }: { children: ReactNode }) {
       if (!kegiatan.some((item) => item.id === id)) {
         return;
       }
-      const next = kegiatan.filter((item) => item.id !== id);
-      localStorage.setItem(STORAGE_KEGIATAN_KEY, JSON.stringify(next));
-      setKegiatan(next);
+      setKegiatan((prev) => prev.filter((item) => item.id !== id));
+      if (!usingMockData && !isTempId(id)) {
+        runApi(apiFetch(`/activities/${id}`, { method: 'DELETE' }));
+      }
       addLog(user?.role ?? 'Pengurus', 'Hapus kegiatan');
     },
-    [kegiatan, user?.role, addLog]
+    [kegiatan, usingMockData, runApi, user?.role, addLog]
   );
 
   const addPengumuman = useCallback(
     (input: PengumumanInput): PengumumanItem => {
       const created: PengumumanItem = {
-        id: `png-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: createTempId(),
         judul: input.judul.trim(),
         isi: input.isi.trim(),
         status: input.status,
         tampilkanUntuk: input.tampilkanUntuk,
       };
-      const next = [...pengumuman, created];
-      localStorage.setItem(STORAGE_PENGUMUMAN_KEY, JSON.stringify(next));
-      setPengumuman(next);
+      setPengumuman((prev) => [...prev, created]);
+      if (!usingMockData) {
+        const tayang = created.status === 'Tayang';
+        runApi(
+          apiFetch('/announcements', {
+            method: 'POST',
+            body: {
+              title: created.judul,
+              content: created.isi,
+              is_published: tayang,
+              published_at: tayang ? nowForApi() : null,
+              audience: created.tampilkanUntuk === 'Jamaah saja' ? 'jamaah' : 'publik',
+            },
+          })
+        );
+      }
       addLog(user?.role ?? 'Pengurus', 'Tambah pengumuman');
       return created;
     },
-    [pengumuman, user?.role, addLog]
+    [usingMockData, runApi, user?.role, addLog]
   );
 
   const updatePengumuman = useCallback(
@@ -255,13 +330,26 @@ export function DataProvider({ children }: { children: ReactNode }) {
         tampilkanUntuk: input.tampilkanUntuk ?? existing.tampilkanUntuk,
       };
 
-      const next = pengumuman.map((item) => (item.id === id ? updated : item));
-      localStorage.setItem(STORAGE_PENGUMUMAN_KEY, JSON.stringify(next));
-      setPengumuman(next);
+      setPengumuman((prev) => prev.map((item) => (item.id === id ? updated : item)));
+
+      const payload: Record<string, unknown> = {};
+      if (input.judul !== undefined) payload.title = updated.judul;
+      if (input.isi !== undefined) payload.content = updated.isi;
+      if (input.status !== undefined) {
+        payload.is_published = updated.status === 'Tayang';
+        if (updated.status === 'Tayang') payload.published_at = nowForApi();
+      }
+      if (input.tampilkanUntuk !== undefined) {
+        payload.audience = updated.tampilkanUntuk === 'Jamaah saja' ? 'jamaah' : 'publik';
+      }
+
+      if (!usingMockData && !isTempId(id) && Object.keys(payload).length > 0) {
+        runApi(apiFetch(`/announcements/${id}`, { method: 'PUT', body: payload }));
+      }
       addLog(user?.role ?? 'Pengurus', 'Ubah pengumuman');
       return updated;
     },
-    [pengumuman, user?.role, addLog]
+    [pengumuman, usingMockData, runApi, user?.role, addLog]
   );
 
   const deletePengumuman = useCallback(
@@ -269,12 +357,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
       if (!pengumuman.some((item) => item.id === id)) {
         return;
       }
-      const next = pengumuman.filter((item) => item.id !== id);
-      localStorage.setItem(STORAGE_PENGUMUMAN_KEY, JSON.stringify(next));
-      setPengumuman(next);
+      setPengumuman((prev) => prev.filter((item) => item.id !== id));
+      if (!usingMockData && !isTempId(id)) {
+        runApi(apiFetch(`/announcements/${id}`, { method: 'DELETE' }));
+      }
       addLog(user?.role ?? 'Pengurus', 'Hapus pengumuman');
     },
-    [pengumuman, user?.role, addLog]
+    [pengumuman, usingMockData, runApi, user?.role, addLog]
   );
 
   const publikPengumuman = useMemo(
@@ -297,6 +386,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
       pengumuman,
       publikPengumuman,
       jamaahPengumuman,
+      isLoading,
+      usingMockData,
+      syncError,
+      reload: load,
       addKegiatan,
       updateKegiatan,
       deleteKegiatan,
@@ -309,6 +402,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
       pengumuman,
       publikPengumuman,
       jamaahPengumuman,
+      isLoading,
+      usingMockData,
+      syncError,
+      load,
       addKegiatan,
       updateKegiatan,
       deleteKegiatan,

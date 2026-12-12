@@ -9,6 +9,7 @@ interface DaftarFormErrors {
   email?: string;
   password?: string;
   agreed?: string;
+  general?: string;
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -23,6 +24,7 @@ export function DaftarPage() {
   const [password, setPassword] = useState('');
   const [agreed, setAgreed] = useState(false);
   const [errors, setErrors] = useState<DaftarFormErrors>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const validate = (): DaftarFormErrors => {
     const nextErrors: DaftarFormErrors = {};
@@ -51,8 +53,12 @@ export function DaftarPage() {
     return nextErrors;
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    if (isSubmitting) {
+      return;
+    }
 
     const validationErrors = validate();
     if (Object.keys(validationErrors).length > 0) {
@@ -60,15 +66,23 @@ export function DaftarPage() {
       return;
     }
 
-    const result = register({
+    setIsSubmitting(true);
+    const result = await register({
       name: name.trim(),
       email: email.trim(),
       password,
+      consent: agreed,
       role: 'Jamaah',
     });
+    setIsSubmitting(false);
 
     if (!result.success) {
-      setErrors({ email: result.message });
+      // Pesan yang menyebut email ditampilkan di bawah kolom email, sisanya di atas form.
+      if (/email/i.test(result.message)) {
+        setErrors({ email: result.message });
+      } else {
+        setErrors({ general: result.message });
+      }
       return;
     }
 
@@ -94,6 +108,16 @@ export function DaftarPage() {
         </header>
 
         <form onSubmit={handleSubmit} noValidate className="mt-7 space-y-4">
+          {errors.general && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-[10px] bg-[var(--am-warning-bg)] px-3.5 py-2.5 text-xs font-medium text-[var(--am-warning-text)]"
+            >
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{errors.general}</span>
+            </div>
+          )}
+
           <FormField
             label="Nama lengkap"
             type="text"
@@ -195,9 +219,10 @@ export function DaftarPage() {
               variant="primary"
               size="md"
               fullWidth
+              disabled={isSubmitting}
               className="h-[46px] text-[14px] font-semibold"
             >
-              Buat Akun
+              {isSubmitting ? 'Memproses...' : 'Buat Akun'}
             </Button>
 
             <Link to="/" className="block">

@@ -23,9 +23,14 @@ export function MasukPage() {
   const [password, setPassword] = useState('');
   const [selectedRole, setSelectedRole] = useState<UserRole>('Jamaah');
   const [errors, setErrors] = useState<MasukFormErrors>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    if (isSubmitting) {
+      return;
+    }
 
     const nextErrors: MasukFormErrors = {};
     if (!email.trim()) {
@@ -40,11 +45,13 @@ export function MasukPage() {
       return;
     }
 
-    const result = login({
+    setIsSubmitting(true);
+    const result = await login({
       email: email.trim(),
       password,
       role: selectedRole,
     });
+    setIsSubmitting(false);
 
     if (!result.success) {
       setErrors({ general: result.message });
@@ -192,9 +199,10 @@ export function MasukPage() {
                 variant="primary"
                 size="md"
                 fullWidth
+                disabled={isSubmitting}
                 className="h-[44px] text-[14px] font-semibold"
               >
-                Masuk ke Akun
+                {isSubmitting ? 'Memproses...' : 'Masuk ke Akun'}
               </Button>
 
               <Link to="/daftar" className="block">

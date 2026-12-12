@@ -7,9 +7,16 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { AuthUser, UserRecord, UserRole } from '../data/mockData';
+import type { AuthUser, UserRole } from '../data/mockData';
+import {
+  apiFetch,
+  clearToken,
+  getErrorMessage,
+  getToken,
+  setToken,
+  UNAUTHORIZED_EVENT,
+} from '../lib/api';
 import { useAccessLog } from './AccessLogContext';
-import { useUsers } from './UserContext';
 
 const STORAGE_CURRENT_USER_KEY = 'amanahmasjid_current_user';
 
@@ -23,6 +30,7 @@ export interface RegisterPayload {
   name: string;
   email: string;
   password: string;
+  consent?: boolean;
   role?: UserRole;
   phone?: string;
   address?: string;
@@ -45,242 +53,242 @@ export interface AuthContextValue {
   user: AuthUser | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (payload: LoginPayload) => AuthActionResult;
+  login: (payload: LoginPayload) => Promise<AuthActionResult>;
   logout: () => void;
-  register: (payload: RegisterPayload) => AuthActionResult;
+  register: (payload: RegisterPayload) => Promise<AuthActionResult>;
   updateProfile: (payload: UpdateProfilePayload) => AuthActionResult;
   deleteAccount: () => AuthActionResult;
 }
 
+// Bentuk data pengguna dari backend Laravel
+interface ApiUser {
+  id: number | string;
+  name: string;
+  email: string;
+  role: string;
+  created_at?: string;
+}
+
+interface AuthResponse {
+  message: string;
+  user: ApiUser;
+  token: string;
+}
+
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-function mapRecordToAuthUser(record: UserRecord): AuthUser {
+// Backend memakai huruf kecil, tampilan memakai huruf kapital di awal.
+const ROLE_FROM_API: Record<string, UserRole> = {
+  admin: 'Admin',
+  pengurus: 'Pengurus',
+  jamaah: 'Jamaah',
+};
+
+const VALID_ROLES: UserRole[] = ['Admin', 'Pengurus', 'Jamaah'];
+
+function formatDate(value?: string): string {
+  if (!value) {
+    return '';
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return date.toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+function mapApiUserToAuthUser(apiUser: ApiUser): AuthUser {
   return {
-    id: record.id,
-    name: record.nama,
-    email: record.email,
-    role: record.peran,
-    status: record.status,
-    phone: record.telepon,
-    address: record.alamat,
-    createdAt: record.tanggalDaftar,
+    id: String(apiUser.id),
+    name: apiUser.name,
+    email: apiUser.email,
+    role: ROLE_FROM_API[apiUser.role] ?? 'Jamaah',
+    status: 'Aktif',
+    phone: undefined,
+    address: undefined,
+    createdAt: formatDate(apiUser.created_at),
   };
 }
 
-function readCurrentUserId(): string | null {
+function writeStoredUser(user: AuthUser | null): void {
   try {
+    if (user) {
+      localStorage.setItem(STORAGE_CURRENT_USER_KEY, JSON.stringify(user));
+    } else {
+      localStorage.removeItem(STORAGE_CURRENT_USER_KEY);
+    }
+  } catch {
+    // Abaikan jika penyimpanan browser tidak tersedia
+  }
+}
+
+// Sesi hanya dianggap valid kalau ada token DAN data pengguna yang bentuknya benar.
+function readStoredUser(): AuthUser | null {
+  try {
+    if (!getToken()) {
+      localStorage.removeItem(STORAGE_CURRENT_USER_KEY);
+      return null;
+    }
     const raw = localStorage.getItem(STORAGE_CURRENT_USER_KEY);
     if (!raw) {
       return null;
     }
-    const parsed = JSON.parse(raw) as { id?: unknown } | null;
-    if (parsed && typeof parsed.id === 'string') {
-      return parsed.id;
+    const parsed = JSON.parse(raw) as Partial<AuthUser> | null;
+    if (
+      parsed &&
+      typeof parsed.id === 'string' &&
+      typeof parsed.email === 'string' &&
+      parsed.role &&
+      VALID_ROLES.includes(parsed.role)
+    ) {
+      return parsed as AuthUser;
     }
   } catch {
-    // Ignore malformed session data
+    // Abaikan data sesi yang rusak
   }
   return null;
 }
 
-function writeCurrentUser(user: AuthUser | null): void {
-  if (user) {
-    localStorage.setItem(STORAGE_CURRENT_USER_KEY, JSON.stringify(user));
-  } else {
-    localStorage.removeItem(STORAGE_CURRENT_USER_KEY);
-  }
+function clearSession(): void {
+  clearToken();
+  writeStoredUser(null);
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const { users, addUser, updateUser, deleteUser } = useUsers();
   const { addLog } = useAccessLog();
-  const [currentUserId, setCurrentUserId] = useState<string | null>(() =>
-    readCurrentUserId()
-  );
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [user, setUser] = useState<AuthUser | null>(() => readStoredUser());
+  const isLoading = false;
 
-  const user = useMemo<AuthUser | null>(() => {
-    if (!currentUserId) {
-      return null;
-    }
-    const found = users.find((item) => item.id === currentUserId);
-    if (!found || found.status === 'Nonaktif') {
-      return null;
-    }
-    return mapRecordToAuthUser(found);
-  }, [currentUserId, users]);
-
+  // Token ditolak server (401): keluarkan pengguna dari sesi.
   useEffect(() => {
-    if (currentUserId && !user) {
-      setCurrentUserId(null);
-      writeCurrentUser(null);
-    } else {
-      writeCurrentUser(user);
-    }
-    setIsLoading(false);
-  }, [currentUserId, user]);
+    const handleUnauthorized = () => {
+      clearSession();
+      setUser(null);
+    };
+    window.addEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
+  }, []);
 
   const login = useCallback(
-    (payload: LoginPayload): AuthActionResult => {
-      const emailNormalized = payload.email.trim().toLowerCase();
-      const password = payload.password;
+    async (payload: LoginPayload): Promise<AuthActionResult> => {
+      const email = payload.email.trim();
 
-      if (!emailNormalized || !password) {
+      if (!email || !payload.password) {
         return {
           success: false,
           message: 'Email dan kata sandi wajib diisi.',
         };
       }
 
-      const matched = users.find(
-        (item) =>
-          item.email.toLowerCase() === emailNormalized && item.password === password
-      );
+      try {
+        const data = await apiFetch<AuthResponse>('/login', {
+          method: 'POST',
+          auth: false,
+          body: { email, password: payload.password },
+        });
 
-      if (!matched) {
+        const safeUser = mapApiUserToAuthUser(data.user);
+
+        // Pilihan "Masuk sebagai" harus sama dengan peran akun di backend.
+        if (payload.role && safeUser.role !== payload.role) {
+          await apiFetch('/logout', { method: 'POST', token: data.token }).catch(
+            () => undefined
+          );
+          return {
+            success: false,
+            message: `Akun ini tidak terdaftar sebagai ${payload.role}`,
+          };
+        }
+
+        setToken(data.token);
+        writeStoredUser(safeUser);
+        setUser(safeUser);
+        addLog(safeUser.role, 'Login');
+
+        return {
+          success: true,
+          message: `Selamat datang kembali, ${safeUser.name}.`,
+          user: safeUser,
+        };
+      } catch (error) {
         return {
           success: false,
-          message: 'Email atau kata sandi tidak sesuai.',
+          message: getErrorMessage(error),
         };
       }
-
-      if (payload.role && matched.peran !== payload.role) {
-        return {
-          success: false,
-          message: `Akun ini tidak terdaftar sebagai ${payload.role}`,
-        };
-      }
-
-      if (matched.status === 'Nonaktif') {
-        return {
-          success: false,
-          message: 'Akun dinonaktifkan. Hubungi admin.',
-        };
-      }
-
-      const safeUser = mapRecordToAuthUser(matched);
-      writeCurrentUser(safeUser);
-      setCurrentUserId(safeUser.id);
-      addLog(matched.peran, 'Login');
-
-      return {
-        success: true,
-        message: `Selamat datang kembali, ${safeUser.name}.`,
-        user: safeUser,
-      };
     },
-    [users, addLog]
+    [addLog]
   );
 
   const logout = useCallback(() => {
     if (user) {
       addLog(user.role, 'Logout');
     }
-    writeCurrentUser(null);
-    setCurrentUserId(null);
+    if (getToken()) {
+      // Cabut token di server, tanpa menunggu hasilnya.
+      void apiFetch('/logout', { method: 'POST' }).catch(() => undefined);
+    }
+    clearSession();
+    setUser(null);
   }, [user, addLog]);
 
   const register = useCallback(
-    (payload: RegisterPayload): AuthActionResult => {
-      const result = addUser(
-        {
-          nama: payload.name,
-          email: payload.email,
-          password: payload.password,
-          peran: 'Jamaah',
-          status: 'Aktif',
-          telepon: payload.phone,
-          alamat: payload.address,
-        },
-        { skipLog: true }
-      );
+    async (payload: RegisterPayload): Promise<AuthActionResult> => {
+      try {
+        const data = await apiFetch<AuthResponse>('/register', {
+          method: 'POST',
+          auth: false,
+          body: {
+            name: payload.name,
+            email: payload.email,
+            password: payload.password,
+            // Form belum punya kolom konfirmasi password, jadi dikirim sama dengan password.
+            password_confirmation: payload.password,
+            consent: payload.consent ?? false,
+          },
+        });
 
-      if (!result.success || !result.user) {
+        const safeUser = mapApiUserToAuthUser(data.user);
+        setToken(data.token);
+        writeStoredUser(safeUser);
+        setUser(safeUser);
+
+        return {
+          success: true,
+          message: 'Pendaftaran akun berhasil.',
+          user: safeUser,
+        };
+      } catch (error) {
         return {
           success: false,
-          message: result.message,
+          message: getErrorMessage(error),
         };
       }
-
-      const safeUser = mapRecordToAuthUser(result.user);
-      writeCurrentUser(safeUser);
-      setCurrentUserId(safeUser.id);
-
-      return {
-        success: true,
-        message: 'Pendaftaran akun berhasil.',
-        user: safeUser,
-      };
     },
-    [addUser]
+    []
   );
 
+  // Backend belum punya endpoint untuk ubah profil dan hapus akun.
+  // Setelah endpoint tersedia, ganti dua fungsi ini dengan pemanggilan apiFetch.
   const updateProfile = useCallback(
-    (payload: UpdateProfilePayload): AuthActionResult => {
-      if (!user) {
-        return {
-          success: false,
-          message: 'Sesi pengguna tidak ditemukan. Silakan masuk kembali.',
-        };
-      }
-
-      const result = updateUser(
-        user.id,
-        {
-          nama: payload.name,
-          email: payload.email,
-          telepon: payload.phone,
-          alamat: payload.address,
-        },
-        { actorRole: user.role, skipLog: true }
-      );
-
-      if (!result.success || !result.user) {
-        return {
-          success: false,
-          message: result.message,
-        };
-      }
-
-      const safeUser = mapRecordToAuthUser(result.user);
-      writeCurrentUser(safeUser);
-      addLog(user.role, 'Ubah profil');
-
-      return {
-        success: true,
-        message: 'Profil akun berhasil diperbarui.',
-        user: safeUser,
-      };
-    },
-    [user, updateUser, addLog]
+    (_payload: UpdateProfilePayload): AuthActionResult => ({
+      success: false,
+      message: 'Ubah profil belum tersedia di server.',
+    }),
+    []
   );
 
-  const deleteAccount = useCallback((): AuthActionResult => {
-    if (!user) {
-      return {
-        success: false,
-        message: 'Tidak ada akun yang sedang masuk.',
-      };
-    }
-
-    const actorRole = user.role;
-    const result = deleteUser(user.id, { skipLog: true });
-    if (!result.success) {
-      return {
-        success: false,
-        message: result.message,
-      };
-    }
-
-    addLog(actorRole, 'Hapus akun sendiri');
-    writeCurrentUser(null);
-    setCurrentUserId(null);
-
-    return {
-      success: true,
-      message: 'Akun berhasil dihapus dari perangkat ini.',
-    };
-  }, [user, deleteUser, addLog]);
+  const deleteAccount = useCallback(
+    (): AuthActionResult => ({
+      success: false,
+      message: 'Hapus akun belum tersedia di server.',
+    }),
+    []
+  );
 
   const value = useMemo<AuthContextValue>(
     () => ({
