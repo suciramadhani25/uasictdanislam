@@ -154,7 +154,7 @@ export function DashboardLayout({
       <div className="border-t border-white/15 pt-4 space-y-3.5">
         <div className="px-2">
           <p className="text-[13.5px] font-semibold text-white">Masjid Al-Amanah</p>
-          <p className="mt-0.5 text-[11.5px] text-white/60">Prototype · Data dummy</p>
+          <p className="mt-0.5 text-[11.5px] text-white/60">Sistem Informasi Masjid</p>
         </div>
 
         <button

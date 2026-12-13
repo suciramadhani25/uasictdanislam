@@ -56,7 +56,7 @@ export interface AuthContextValue {
   login: (payload: LoginPayload) => Promise<AuthActionResult>;
   logout: () => void;
   register: (payload: RegisterPayload) => Promise<AuthActionResult>;
-  updateProfile: (payload: UpdateProfilePayload) => AuthActionResult;
+  updateProfile: (payload: UpdateProfilePayload) => Promise<AuthActionResult>;
   deleteAccount: () => AuthActionResult;
 }
 
@@ -67,6 +67,8 @@ interface ApiUser {
   email: string;
   role: string;
   created_at?: string;
+  phone?: string | null;
+  address?: string | null;
 }
 
 interface AuthResponse {
@@ -108,8 +110,8 @@ function mapApiUserToAuthUser(apiUser: ApiUser): AuthUser {
     email: apiUser.email,
     role: ROLE_FROM_API[apiUser.role] ?? 'Jamaah',
     status: 'Aktif',
-    phone: undefined,
-    address: undefined,
+    phone: apiUser.phone ?? undefined,
+    address: apiUser.address ?? undefined,
     createdAt: formatDate(apiUser.created_at),
   };
 }
@@ -272,16 +274,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     []
   );
 
-  // Backend belum punya endpoint untuk ubah profil dan hapus akun.
-  // Setelah endpoint tersedia, ganti dua fungsi ini dengan pemanggilan apiFetch.
   const updateProfile = useCallback(
-    (_payload: UpdateProfilePayload): AuthActionResult => ({
-      success: false,
-      message: 'Ubah profil belum tersedia di server.',
-    }),
-    []
+    async (payload: UpdateProfilePayload): Promise<AuthActionResult> => {
+      if (!user) {
+        return {
+          success: false,
+          message: 'Sesi pengguna tidak ditemukan. Silakan masuk kembali.',
+        };
+      }
+
+      try {
+        const data = await apiFetch<{ message: string; user: ApiUser }>('/profile', {
+          method: 'PUT',
+          body: {
+            name: payload.name,
+            email: payload.email,
+            phone: payload.phone ?? null,
+            address: payload.address ?? null,
+          },
+        });
+
+        const safeUser = mapApiUserToAuthUser(data.user);
+        writeStoredUser(safeUser);
+        setUser(safeUser);
+        addLog(safeUser.role, 'Ubah profil');
+
+        return {
+          success: true,
+          message: 'Profil akun berhasil diperbarui.',
+          user: safeUser,
+        };
+      } catch (error) {
+        return {
+          success: false,
+          message: getErrorMessage(error),
+        };
+      }
+    },
+    [user, addLog]
   );
 
+  // Backend belum punya endpoint untuk hapus akun.
+  // Setelah endpoint tersedia, ganti fungsi ini dengan pemanggilan apiFetch.
   const deleteAccount = useCallback(
     (): AuthActionResult => ({
       success: false,

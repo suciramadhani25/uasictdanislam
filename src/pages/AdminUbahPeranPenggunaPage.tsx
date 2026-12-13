@@ -48,8 +48,8 @@ export function AdminUbahPeranPenggunaPage() {
 
     setExternalError(null);
     showToast({
-      title: 'Peran pengguna diperbarui',
-      description: 'Perubahan peran dan status berhasil disimpan.',
+      title: 'Perubahan peran diterapkan',
+      description: 'Perubahan berlaku pada tampilan ini.',
       variant: 'success',
     });
     navigate('/admin/kelola-pengguna');

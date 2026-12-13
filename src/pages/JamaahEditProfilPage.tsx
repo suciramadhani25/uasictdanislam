@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useOutletContext } from 'react-router';
+import { AlertCircle } from 'lucide-react';
 import type { DashboardOutletContext } from '../components/layout/DashboardLayout';
 import { Button, Card, FormField, useToast } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
@@ -7,6 +8,7 @@ import { useAuth } from '../contexts/AuthContext';
 interface EditProfilErrors {
   name?: string;
   email?: string;
+  general?: string;
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -23,6 +25,7 @@ export function JamaahEditProfilPage() {
   const [phone, setPhone] = useState(user?.phone ?? '');
   const [address, setAddress] = useState(user?.address ?? '');
   const [errors, setErrors] = useState<EditProfilErrors>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -50,8 +53,12 @@ export function JamaahEditProfilPage() {
     return nextErrors;
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    if (isSubmitting) {
+      return;
+    }
 
     const validationErrors = validate();
     if (Object.keys(validationErrors).length > 0) {
@@ -59,15 +66,22 @@ export function JamaahEditProfilPage() {
       return;
     }
 
-    const result = updateProfile({
+    setIsSubmitting(true);
+    const result = await updateProfile({
       name: name.trim(),
       email: email.trim(),
       phone: phone.trim(),
       address: address.trim(),
     });
+    setIsSubmitting(false);
 
     if (!result.success) {
-      setErrors({ email: result.message });
+      // Pesan yang menyebut email ditampilkan di bawah kolom email, sisanya di atas form.
+      if (/email/i.test(result.message)) {
+        setErrors({ email: result.message });
+      } else {
+        setErrors({ general: result.message });
+      }
       return;
     }
 
@@ -89,6 +103,16 @@ export function JamaahEditProfilPage() {
       </header>
 
       <form onSubmit={handleSubmit} noValidate className="mt-5">
+        {errors.general && (
+          <div
+            role="alert"
+            className="mb-4 flex items-start gap-2 rounded-[10px] bg-[var(--am-warning-bg)] px-3.5 py-2.5 text-xs font-medium text-[var(--am-warning-text)]"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{errors.general}</span>
+          </div>
+        )}
+
         <Card padding="none" className="px-6 py-6 sm:px-7 sm:py-6">
           <h2 className="text-[18px] font-bold text-[var(--am-text-title)]">
             Identitas Akun
@@ -155,9 +179,10 @@ export function JamaahEditProfilPage() {
             type="submit"
             variant="primary"
             size="md"
+            disabled={isSubmitting}
             className="min-w-[200px] h-[44px] font-semibold"
           >
-            Simpan (Demo)
+            {isSubmitting ? 'Memproses...' : 'Simpan'}
           </Button>
         </div>
       </form>

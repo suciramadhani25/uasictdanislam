@@ -172,7 +172,7 @@ export function KegiatanForm({
           size="md"
           className="w-full sm:w-auto sm:min-w-[190px] h-[44px] font-semibold"
         >
-          Simpan (Demo)
+          Simpan
         </Button>
       </div>
 
