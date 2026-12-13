@@ -5,6 +5,9 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\AnnouncementController;
 use App\Http\Controllers\Api\MosqueProfileController;
+use App\Http\Controllers\Api\ProfileController;
+use App\Http\Controllers\Api\UserController;
+use App\Http\Controllers\Api\AccountController;
 
 // Autentikasi tanpa login
 Route::post('/register', [AuthController::class, 'register']);
@@ -18,10 +21,25 @@ Route::get('/announcements', [AnnouncementController::class, 'index'])->name('an
 Route::get('/announcements/{announcement}', [AnnouncementController::class, 'show'])->name('announcements.show');
 
 // Autentikasi dengan token
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // Logout
     Route::post('/logout', [AuthController::class, 'logout']);
+
+    // Profil pengguna yang sedang login (semua peran)
+    Route::get('/profile', [ProfileController::class, 'show']);
+    Route::put('/profile', [ProfileController::class, 'update']);
+
+    // Ekspor data dan hapus akun sendiri (semua peran)
+    Route::post('/account/export', [AccountController::class, 'export'])->middleware('throttle:5,1');
+    Route::delete('/account', [AccountController::class, 'destroy'])->middleware('throttle:5,1');
+
+    // Kelola pengguna: hanya Admin
+    Route::middleware('role:admin')->group(function () {
+        Route::get('/users', [UserController::class, 'index']);
+        Route::post('/users', [UserController::class, 'store']);
+        Route::put('/users/{user}', [UserController::class, 'update']);
+    });
 
     // Khusus Admin
     Route::middleware('role:admin')->get('/admin/dashboard', function () {
