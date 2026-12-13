@@ -8,11 +8,13 @@ export interface PenggunaFormValues {
   email: string;
   peran: UserRole;
   status: UserStatus;
+  password: string;
 }
 
-interface PenggunaFormErrors {
+export interface PenggunaFormErrors {
   nama?: string;
   email?: string;
+  password?: string;
 }
 
 export interface PenggunaFormProps {
@@ -21,7 +23,7 @@ export interface PenggunaFormProps {
   externalError?: string | null;
   onClearExternalError?: () => void;
   onCancel: () => void;
-  onSubmit: (values: PenggunaFormValues) => PenggunaFormErrors | void;
+  onSubmit: (values: PenggunaFormValues) => Promise<PenggunaFormErrors | void>;
 }
 
 const DEFAULT_VALUES: PenggunaFormValues = {
@@ -29,6 +31,7 @@ const DEFAULT_VALUES: PenggunaFormValues = {
   email: '',
   peran: 'Jamaah',
   status: 'Aktif',
+  password: '',
 };
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -48,6 +51,8 @@ export function PenggunaForm({
   const [email, setEmail] = useState(initialValues.email);
   const [peran, setPeran] = useState<UserRole>(initialValues.peran);
   const [status, setStatus] = useState<UserStatus>(initialValues.status);
+  const [password, setPassword] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
   const [errors, setErrors] = useState<PenggunaFormErrors>({});
 
   useEffect(() => {
@@ -56,14 +61,12 @@ export function PenggunaForm({
     setPeran(initialValues.peran);
     setStatus(initialValues.status);
     setErrors({});
-  }, [
-    initialValues.nama,
-    initialValues.email,
-    initialValues.peran,
-    initialValues.status,
-  ]);
+  }, [initialValues.nama, initialValues.email, initialValues.peran, initialValues.status]);
 
   const isEditMode = mode === 'edit';
+  const readOnlyClass = isEditMode
+    ? 'bg-[#F4F8F6] text-[var(--am-text-secondary)] cursor-not-allowed'
+    : undefined;
 
   const validate = (): PenggunaFormErrors => {
     if (isEditMode) {
@@ -74,18 +77,16 @@ export function PenggunaForm({
     if (!nama.trim()) {
       nextErrors.nama = 'Nama pengguna wajib diisi.';
     }
-
-    const emailTrimmed = email.trim();
-    if (!emailTrimmed) {
-      nextErrors.email = 'Email wajib diisi.';
-    } else if (!EMAIL_REGEX.test(emailTrimmed)) {
+    if (!EMAIL_REGEX.test(email.trim())) {
       nextErrors.email = 'Masukkan alamat email yang valid.';
     }
-
+    if (password.length < 8) {
+      nextErrors.password = 'Password minimal 8 karakter.';
+    }
     return nextErrors;
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     const validationErrors = validate();
@@ -94,23 +95,22 @@ export function PenggunaForm({
       return;
     }
 
-    const serverErrors = onSubmit({
+    setIsSaving(true);
+    const serverErrors = await onSubmit({
       nama: nama.trim(),
       email: email.trim().toLowerCase(),
       peran,
       status,
+      password,
     });
-
-    if (serverErrors && Object.keys(serverErrors).length > 0) {
-      setErrors(serverErrors);
-      return;
-    }
-
-    setErrors({});
+    setIsSaving(false);
+    setErrors(serverErrors ?? {});
   };
 
-  const selectControlClasses =
-    'min-h-[42px] w-full appearance-none rounded-[10px] border border-[var(--am-border)] bg-white px-3.5 py-2.5 pr-10 text-sm text-[var(--am-text-title)] transition-colors duration-150 focus:border-[var(--am-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--am-primary)]/15 cursor-pointer';
+  const selectClass =
+    'min-h-[42px] w-full appearance-none rounded-[10px] border border-[var(--am-border)] bg-white px-3.5 py-2.5 pr-10 text-sm text-[var(--am-text-title)] focus:border-[var(--am-primary)] focus:outline-none cursor-pointer';
+  const chevronClass =
+    'pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--am-text-secondary)]';
 
   return (
     <form onSubmit={handleSubmit} noValidate className="mt-5">
@@ -132,21 +132,8 @@ export function PenggunaForm({
             placeholder="Nama pengguna"
             value={nama}
             readOnly={isEditMode}
-            aria-readonly={isEditMode ? 'true' : undefined}
-            className={
-              isEditMode
-                ? 'bg-[#F4F8F6] text-[var(--am-text-secondary)] cursor-not-allowed'
-                : undefined
-            }
-            onChange={(e) => {
-              if (isEditMode) {
-                return;
-              }
-              setNama(e.target.value);
-              if (errors.nama) {
-                setErrors((prev) => ({ ...prev, nama: undefined }));
-              }
-            }}
+            className={readOnlyClass}
+            onChange={(e) => setNama(e.target.value)}
             error={errors.nama}
           />
 
@@ -156,29 +143,25 @@ export function PenggunaForm({
             placeholder="nama@email.com"
             value={email}
             readOnly={isEditMode}
-            aria-readonly={isEditMode ? 'true' : undefined}
-            className={
-              isEditMode
-                ? 'bg-[#F4F8F6] text-[var(--am-text-secondary)] cursor-not-allowed'
-                : undefined
-            }
-            onChange={(e) => {
-              if (isEditMode) {
-                return;
-              }
-              setEmail(e.target.value);
-              if (errors.email) {
-                setErrors((prev) => ({ ...prev, email: undefined }));
-              }
-            }}
+            className={readOnlyClass}
+            onChange={(e) => setEmail(e.target.value)}
             error={errors.email}
           />
 
+          {!isEditMode && (
+            <FormField
+              label="Password awal"
+              type="password"
+              placeholder="Minimal 8 karakter"
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              error={errors.password}
+            />
+          )}
+
           <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor={peranId}
-              className="text-sm font-medium text-[var(--am-text-title)]"
-            >
+            <label htmlFor={peranId} className="text-sm font-medium text-[var(--am-text-title)]">
               Peran
             </label>
             <div className="relative">
@@ -187,28 +170,20 @@ export function PenggunaForm({
                 value={peran}
                 onChange={(e) => {
                   setPeran(e.target.value as UserRole);
-                  if (externalError && onClearExternalError) {
-                    onClearExternalError();
-                  }
+                  onClearExternalError?.();
                 }}
-                className={selectControlClasses}
+                className={selectClass}
               >
                 <option value="Jamaah">Jamaah</option>
                 <option value="Pengurus">Pengurus</option>
                 <option value="Admin">Admin</option>
               </select>
-              <ChevronDown
-                className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--am-text-secondary)]"
-                aria-hidden="true"
-              />
+              <ChevronDown className={chevronClass} aria-hidden="true" />
             </div>
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor={statusId}
-              className="text-sm font-medium text-[var(--am-text-title)]"
-            >
+            <label htmlFor={statusId} className="text-sm font-medium text-[var(--am-text-title)]">
               Status
             </label>
             <div className="relative">
@@ -217,25 +192,20 @@ export function PenggunaForm({
                 value={status}
                 onChange={(e) => {
                   setStatus(e.target.value as UserStatus);
-                  if (externalError && onClearExternalError) {
-                    onClearExternalError();
-                  }
+                  onClearExternalError?.();
                 }}
-                className={selectControlClasses}
+                className={selectClass}
               >
                 <option value="Aktif">Aktif</option>
                 <option value="Nonaktif">Nonaktif</option>
               </select>
-              <ChevronDown
-                className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--am-text-secondary)]"
-                aria-hidden="true"
-              />
+              <ChevronDown className={chevronClass} aria-hidden="true" />
             </div>
           </div>
         </div>
       </Card>
 
-      <div className="mt-5 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3.5">
+      <div className="mt-5 flex flex-col sm:flex-row sm:items-center gap-3.5">
         <Button
           type="button"
           variant="secondary"
@@ -245,14 +215,14 @@ export function PenggunaForm({
         >
           Batal
         </Button>
-
         <Button
           type="submit"
           variant="primary"
           size="md"
+          disabled={isSaving}
           className="w-full sm:w-auto sm:min-w-[190px] h-[44px] font-semibold"
         >
-          Simpan (Demo)
+          {isSaving ? 'Menyimpan...' : 'Simpan'}
         </Button>
       </div>
     </form>

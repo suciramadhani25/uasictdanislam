@@ -7,6 +7,8 @@ import { useAuth } from '../contexts/AuthContext';
 
 export function JamaahHapusAkunPage() {
   const [confirmationText, setConfirmationText] = useState('');
+  const [password, setPassword] = useState('');
+  const [isDeleting, setIsDeleting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const { deleteAccount } = useAuth();
   const { showToast } = useToast();
@@ -14,14 +16,16 @@ export function JamaahHapusAkunPage() {
   const outletContext = useOutletContext<DashboardOutletContext | undefined>();
   const basePath = outletContext?.basePath ?? '/jamaah';
 
-  const isConfirmed = confirmationText === 'HAPUS';
+  const isConfirmed = confirmationText === 'HAPUS' && password !== '';
 
-  const handleDeleteAccount = () => {
+  const handleDeleteAccount = async () => {
     if (!isConfirmed) {
       return;
     }
 
-    const result = deleteAccount();
+    setIsDeleting(true);
+    const result = await deleteAccount(password);
+    setIsDeleting(false);
 
     if (!result.success) {
       setErrorMessage(result.message);
@@ -33,13 +37,8 @@ export function JamaahHapusAkunPage() {
       return;
     }
 
-    setErrorMessage(null);
     outletContext?.skipAuthRedirect();
-    showToast({
-      title: 'Akun berhasil dihapus',
-      description: 'Data akun Anda telah dihapus dari perangkat ini.',
-      variant: 'success',
-    });
+    showToast({ title: 'Akun berhasil dihapus', variant: 'success' });
     navigate('/', { replace: true });
   };
 
@@ -51,13 +50,12 @@ export function JamaahHapusAkunPage() {
         </h1>
       </header>
 
-      {/* Peach Warning Box */}
       <div className="mt-5 rounded-[14px] bg-[var(--am-warning-bg)] border border-[#F5D6C5] px-6 py-5 sm:px-7 sm:py-6">
         <h2 className="text-[16px] font-bold text-[var(--am-warning-text)]">
           Konfirmasi penghapusan akun
         </h2>
         <p className="mt-2 text-[13px] text-[var(--am-text-secondary)]">
-          Tindakan ini dapat menghapus akses Anda. Pastikan telah mengekspor data yang diperlukan.
+          Akun akan dihapus permanen. Pastikan data yang diperlukan sudah diekspor.
         </p>
       </div>
 
@@ -71,8 +69,7 @@ export function JamaahHapusAkunPage() {
         </div>
       )}
 
-      {/* Confirmation Input */}
-      <div className="mt-5 max-w-[380px]">
+      <div className="mt-5 max-w-[380px] space-y-4">
         <FormField
           label="Ketik HAPUS untuk konfirmasi"
           type="text"
@@ -81,23 +78,24 @@ export function JamaahHapusAkunPage() {
           value={confirmationText}
           onChange={(e) => {
             setConfirmationText(e.target.value);
-            if (errorMessage) {
-              setErrorMessage(null);
-            }
+            setErrorMessage(null);
+          }}
+        />
+        <FormField
+          label="Password akun"
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            setErrorMessage(null);
           }}
         />
       </div>
 
-      {/* Action Buttons */}
       <div className="mt-6 flex flex-col gap-3 max-w-[196px]">
         <Link to={`${basePath}/privasi`} className="block">
-          <Button
-            type="button"
-            variant="secondary"
-            size="md"
-            fullWidth
-            className="h-[44px] font-semibold"
-          >
+          <Button type="button" variant="secondary" size="md" fullWidth className="h-[44px] font-semibold">
             Batal
           </Button>
         </Link>
@@ -107,11 +105,11 @@ export function JamaahHapusAkunPage() {
           variant="danger"
           size="md"
           fullWidth
-          disabled={!isConfirmed}
+          disabled={!isConfirmed || isDeleting}
           onClick={handleDeleteAccount}
           className="h-[44px] font-semibold"
         >
-          Hapus Akun (Simulasi)
+          {isDeleting ? 'Menghapus...' : 'Hapus Akun'}
         </Button>
       </div>
     </div>

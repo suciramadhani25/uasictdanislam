@@ -57,7 +57,7 @@ export interface AuthContextValue {
   logout: () => void;
   register: (payload: RegisterPayload) => Promise<AuthActionResult>;
   updateProfile: (payload: UpdateProfilePayload) => Promise<AuthActionResult>;
-  deleteAccount: () => AuthActionResult;
+  deleteAccount: (password: string) => Promise<AuthActionResult>;
 }
 
 // Bentuk data pengguna dari backend Laravel
@@ -314,13 +314,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user, addLog]
   );
 
-  // Backend belum punya endpoint untuk hapus akun.
-  // Setelah endpoint tersedia, ganti fungsi ini dengan pemanggilan apiFetch.
   const deleteAccount = useCallback(
-    (): AuthActionResult => ({
-      success: false,
-      message: 'Hapus akun belum tersedia di server.',
-    }),
+    async (password: string): Promise<AuthActionResult> => {
+      try {
+        await apiFetch('/account', { method: 'DELETE', body: { password } });
+      } catch (error) {
+        return { success: false, message: getErrorMessage(error) };
+      }
+      clearSession();
+      setUser(null);
+      return { success: true, message: 'Akun berhasil dihapus.' };
+    },
     []
   );
 
