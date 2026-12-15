@@ -1,0 +1,6 @@
+{
+  "name": "AmanahMasjid",
+  "description": "Sistem Informasi Masjid Al-Amanah untuk pengelolaan jadwal kegiatan, pengumuman, dan layanan jamaah.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
